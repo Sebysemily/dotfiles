@@ -17,8 +17,9 @@ return {
           end
           -- Resolver rutas relativas asumiendo la bóveda actual de Obsidian
           local vault_path = vim.fn.expand("~/Documents/obsidian_main/")
+          local clean_src = src:gsub("^%.%./", "")
           -- Si el archivo referenciado existe en la bóveda, retornar esa ruta
-          local full_path = vault_path .. src
+          local full_path = vault_path .. clean_src
           if vim.fn.filereadable(full_path) == 1 then
             return full_path
           end

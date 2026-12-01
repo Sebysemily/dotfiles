@@ -9,6 +9,10 @@ vim.api.nvim_create_autocmd("FileType", {
     
     -- Desactivar mini.pairs en Markdown/Quarto para que no choque con los [[]] de Obsidian
     vim.b.minipairs_disable = true
+
+    -- Mejorar ortografía en notas bilingües y términos técnicos (CamelCase, et al.)
+    vim.opt_local.spelloptions:append("camel")
+    vim.opt_local.spellcapcheck = ""
   end,
 })
 
@@ -45,6 +49,7 @@ return {
         global_files = {
           vim.fn.expand("~/Documents/obsidian_main/2-sources/referencias.bib"),
           vim.fn.expand("~/Documents/obsidian_main/2-sources/peptides.bib"),
+          vim.fn.expand("~/Documents/obsidian_main/2-sources/flu.bib"),
         },
         search_keys = { "author", "year", "title" },
         citation_format = "{{author}} ({{year}}), {{title}}.",
@@ -89,7 +94,15 @@ return {
         date_format = "%Y-%m-%d",
         time_format = "%H:%M",
         -- Aquí puedes definir variables personalizadas para tus plantillas
-        substitutions = {},
+        substitutions = {
+          link_lit = "[[literatura]]",
+          link_notas = "[[Notas]]",
+          link_op = "[[operativo]]",
+          link_red = "[[redacción]]",
+          excalidraw_embed = function()
+            return "![[" .. vim.fn.expand("%:t:r") .. ".excalidraw]]"
+          end,
+        },
       },
       
       -- Asegurar que el autocompletado nativo esté encendido
@@ -113,13 +126,13 @@ return {
         return id
       end,
       
-      -- Configuración para adjuntos (imágenes pegadas)
+      -- Configuración para adjuntos (imágenes pegadas -> 2-sources/figures para que sean portables con Quarto)
       attachments = {
-        img_folder = "99-attachments",
-        -- Generar enlaces estándar de Markdown para compatibilidad visual con Snacks
+        img_folder = "2-sources/figures",
+        -- Generar enlaces relativos ../2-sources/figures/ compatibles con Quarto y Snacks
         img_text_func = function(client, path)
           path = client:vault_relative_path(path) or path
-          return string.format("![%s](%s)", path.name, path)
+          return string.format("![%s](../%s)", path.name, path)
         end,
       },
       -- Nombre por defecto de la imagen (fecha y hora para evitar sobreescribir)
@@ -127,8 +140,21 @@ return {
         return string.format("%s-", os.time())
       end,
       
-      -- Opcional: Desactiva la creación automática de este bloque si prefieres usar el tuyo propio siempre
-      -- disable_frontmatter = true,
+      -- Desactiva la creación/reescritura automática del frontmatter para usar las plantillas limpias y evitar el bug de \"[[...]]
+      disable_frontmatter = true,
+
+      -- Abrir URLs en Firefox si hay entorno gráfico; si no (servidor headless), copiar al portapapeles
+      follow_url_func = function(url)
+        local has_gui = (os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY")) ~= nil
+        if has_gui and vim.fn.executable("firefox") == 1 then
+          vim.fn.jobstart({ "firefox", url }, { detach = true })
+        elseif has_gui then
+          vim.ui.open(url)
+        else
+          vim.fn.setreg("+", url)
+          vim.notify("Sin navegador gráfico. URL copiada: " .. url, vim.log.levels.INFO)
+        end
+      end,
     },
   },
 

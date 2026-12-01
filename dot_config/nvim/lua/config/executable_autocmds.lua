@@ -16,3 +16,13 @@ vim.api.nvim_create_autocmd({ "BufEnter", "BufReadPost" }, {
   end,
   desc = "Forzar Copilot attach en archivos jupyter notebook",
 })
+
+-- Recargar automáticamente el buffer cuando un agente en tmux (como agy) edita el archivo en disco
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold", "CursorHoldI" }, {
+  callback = function()
+    if vim.fn.mode() ~= "c" then
+      vim.cmd("checktime")
+    end
+  end,
+  desc = "Checktime automático para reflejar cambios externos en tmux",
+})

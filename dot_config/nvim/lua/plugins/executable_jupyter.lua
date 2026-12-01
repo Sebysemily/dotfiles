@@ -62,9 +62,12 @@ return {
   {
     "3rd/image.nvim",
     opts = {
-      backend = "kitty", -- Cambia esto según tu terminal (wezterm, ueberzug)
+      backend = "kitty", -- Cambia esto según tu terminal (wezterm, uezterm)
+      tmux_show_only_in_active_window = true,
+      window_overlap_clear_enabled = true,
       integrations = {
-        markdown = { enabled = true },
+        -- Markdown lo maneja snacks.image para evitar imágenes duplicadas
+        markdown = { enabled = false },
       },
     },
   },
