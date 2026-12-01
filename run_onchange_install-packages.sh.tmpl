@@ -1,8 +1,8 @@
 #!/bin/bash
 {{ if eq .chezmoi.os "linux" }}
 
-# Crear carpeta bin local si no existe
-mkdir -p ~/.local/bin
+# Crear carpetas locales del usuario si no existen
+mkdir -p ~/.local/bin ~/.local/opt
 
 # Verificar si el usuario actual tiene permisos sudo
 HAS_SUDO=false
@@ -13,57 +13,63 @@ fi
 if [ "$HAS_SUDO" = true ]; then
 
 {{ if eq .chezmoi.osRelease.id "ubuntu" }}
-echo "Instalando dependencias en Ubuntu con APT..."
+echo "Instalando dependencias base en Ubuntu con APT..."
 sudo apt update
 sudo apt install -y curl git tmux tree multitail trash-cli fzf unzip tar wget
-
-echo "Instalando Neovim (Última versión estable)..."
-curl -LO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
-sudo rm -rf /opt/nvim-linux-x86_64
-sudo tar -C /opt -xzf nvim-linux-x86_64.tar.gz
-sudo ln -sf /opt/nvim-linux-x86_64/bin/nvim /usr/local/bin/nvim
-rm nvim-linux-x86_64.tar.gz
-
-echo "Instalando Lazygit..."
-LAZYGIT_VERSION=$(curl -s "https://api.github.com/repos/jesseduffield/lazygit/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
-curl -Lo lazygit.tar.gz "https://github.com/jesseduffield/lazygit/releases/latest/download/lazygit_${LAZYGIT_VERSION}_Linux_x86_64.tar.gz"
-tar xf lazygit.tar.gz lazygit
-sudo install lazygit /usr/local/bin
-rm lazygit.tar.gz lazygit
-
-echo "Instalando Yazi..."
-YAZI_VERSION=$(curl -s "https://api.github.com/repos/sxyazi/yazi/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
-curl -Lo yazi.zip "https://github.com/sxyazi/yazi/releases/latest/download/yazi-x86_64-unknown-linux-gnu.zip"
-unzip -q yazi.zip
-sudo install yazi-x86_64-unknown-linux-gnu/yazi /usr/local/bin/
-sudo install yazi-x86_64-unknown-linux-gnu/ya /usr/local/bin/
-rm -rf yazi.zip yazi-x86_64-unknown-linux-gnu
 
 {{ else if eq .chezmoi.osRelease.id "arch" }}
 echo "Instalando dependencias en Arch Linux con PACMAN..."
 sudo pacman -Syu --noconfirm curl git tmux tree trash-cli fzf unzip tar wget neovim lazygit yazi
 {{ end }}
 
-echo "Instalando Starship..."
-curl -sS https://starship.rs/install.sh | sh -s -- -y
-
 else
     echo "====================================================================="
     echo "⚠️  El usuario '$(whoami)' no tiene privilegios de administrador (sudo)."
-    echo "Saltando instalaciones a nivel de sistema (APT/Pacman, Neovim, etc.)."
+    echo "Saltando instalaciones de sistema (APT/Pacman); instalando herramientas en ~/.local/..."
     echo "====================================================================="
 fi
 
-echo "Instalando Zoxide..."
+# --- Instalaciones a nivel de usuario (sin sudo) ---
+
+if ! command -v nvim &> /dev/null || [ ! -x /usr/bin/nvim ]; then
+  echo "Instalando Neovim (Última versión estable en ~/.local/)..."
+  curl -LO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
+  rm -rf ~/.local/opt/nvim-linux-x86_64
+  tar -C ~/.local/opt -xzf nvim-linux-x86_64.tar.gz
+  ln -sf ~/.local/opt/nvim-linux-x86_64/bin/nvim ~/.local/bin/nvim
+  rm -f nvim-linux-x86_64.tar.gz
+fi
+
+if [ ! -x /usr/bin/lazygit ]; then
+  echo "Instalando Lazygit en ~/.local/bin/..."
+  LAZYGIT_VERSION=$(curl -s "https://api.github.com/repos/jesseduffield/lazygit/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
+  curl -Lo lazygit.tar.gz "https://github.com/jesseduffield/lazygit/releases/latest/download/lazygit_${LAZYGIT_VERSION}_Linux_x86_64.tar.gz"
+  tar xf lazygit.tar.gz lazygit
+  install -m 755 lazygit ~/.local/bin/lazygit
+  rm -f lazygit.tar.gz lazygit
+fi
+
+if [ ! -x /usr/bin/yazi ]; then
+  echo "Instalando Yazi en ~/.local/bin/..."
+  YAZI_VERSION=$(curl -s "https://api.github.com/repos/sxyazi/yazi/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
+  curl -Lo yazi.zip "https://github.com/sxyazi/yazi/releases/latest/download/yazi-x86_64-unknown-linux-gnu.zip"
+  unzip -q yazi.zip
+  install -m 755 yazi-x86_64-unknown-linux-gnu/yazi ~/.local/bin/yazi
+  install -m 755 yazi-x86_64-unknown-linux-gnu/ya ~/.local/bin/ya
+  rm -rf yazi.zip yazi-x86_64-unknown-linux-gnu
+fi
+
+echo "Instalando Starship en ~/.local/bin/..."
+curl -sS https://starship.rs/install.sh | sh -s -- -y -b ~/.local/bin
+
+echo "Instalando Zoxide en ~/.local/bin/..."
 curl -sS https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
 
 echo "Configurando terminfo para Kitty (instalación local sin sudo)..."
-# Usamos tic (terminfo compiler) para instalar la definición en ~/.terminfo
-# de forma que cualquier usuario en cualquier servidor pueda reconocer xterm-kitty
 mkdir -p ~/.terminfo
 curl -sL https://raw.githubusercontent.com/kovidgoyal/kitty/master/terminfo/kitty.terminfo > /tmp/kitty.terminfo
 tic -x /tmp/kitty.terminfo
-rm /tmp/kitty.terminfo
+rm -f /tmp/kitty.terminfo
 
 echo "Instalación completada."
 
