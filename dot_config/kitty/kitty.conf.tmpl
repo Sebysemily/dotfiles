@@ -31,6 +31,15 @@ cursor_shape block
 cursor_blink_interval 0
 shell_integration no-cursor
 enable_audio_bell no
+# Longitud de la estela en celdas (0 = desactivado, por defecto)
+cursor_trail 3
+
+# Velocidad de decaimiento: (inicio, final) en segundos
+# Valores más bajos = desvanecimiento más rápido
+cursor_trail_decay 0.1 0.4
+
+# Distancia mínima (en celdas) antes de que empiece la estela
+cursor_trail_start_threshold 2
 
 # Minimal Tab bar styling
 tab_bar_edge                bottom
