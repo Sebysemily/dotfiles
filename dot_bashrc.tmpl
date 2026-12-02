@@ -157,8 +157,9 @@ _ssh_interactive() {
   ! grep -i '^remotecommand ' <<<"$resolved" | grep -qvi '^remotecommand none$'
 }
 
+unalias kssh 2>/dev/null || true
 if command -v kitty >/dev/null 2>&1; then
-  kssh() {
+  function kssh {
     local rc started
     started=$SECONDS
 
@@ -195,8 +196,9 @@ fi
 # ==============================================================================
 # --- YAZI ---
 # ==============================================================================
+unalias y 2>/dev/null || true
 if command -v yazi >/dev/null 2>&1; then
-  y() {
+  function y {
     local tmp cwd
     tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
     yazi "$@" --cwd-file="$tmp"

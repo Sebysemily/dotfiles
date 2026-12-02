@@ -152,22 +152,18 @@ if [ "$ARCH" = "x86_64" ]; then
 
   # btop (binario estático musl + temas locales en ~/.local/)
   if ! command -v btop >/dev/null 2>&1; then
-    if command -v bzip2 >/dev/null 2>&1; then
-      echo "Instalando btop en ~/.local/bin/..."
-      if curl -fsSL -o "$TMPDIR_INSTALL/btop.tbz" \
-        "https://github.com/aristocratos/btop/releases/latest/download/btop-x86_64-linux-musl.tbz"; then
-        mkdir -p "$TMPDIR_INSTALL/btop"
-        tar -C "$TMPDIR_INSTALL/btop" -xjf "$TMPDIR_INSTALL/btop.tbz"
-        BIN_PATH="$(find "$TMPDIR_INSTALL/btop" -type f -name btop | head -n 1)"
-        [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/btop"
-        THEMES_DIR="$(find "$TMPDIR_INSTALL/btop" -type d -name themes | head -n 1)"
-        if [ -n "$THEMES_DIR" ]; then
-          mkdir -p "$HOME/.local/share/btop"
-          cp -r "$THEMES_DIR" "$HOME/.local/share/btop/"
-        fi
+    echo "Instalando btop en ~/.local/bin/..."
+    if curl -fsSL -o "$TMPDIR_INSTALL/btop.tar.gz" \
+      "https://github.com/aristocratos/btop/releases/latest/download/btop-x86_64-unknown-linux-musl.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/btop"
+      tar -C "$TMPDIR_INSTALL/btop" -xzf "$TMPDIR_INSTALL/btop.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/btop" -type f -name btop | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/btop"
+      THEMES_DIR="$(find "$TMPDIR_INSTALL/btop" -type d -name themes | head -n 1)"
+      if [ -n "$THEMES_DIR" ]; then
+        mkdir -p "$HOME/.local/share/btop"
+        cp -r "$THEMES_DIR" "$HOME/.local/share/btop/"
       fi
-    else
-      echo "⚠️  Saltando btop: 'bzip2' no está instalado."
     fi
   fi
 
