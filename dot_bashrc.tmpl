@@ -1,173 +1,260 @@
-{{ if stat "/usr/share/omarchy" }}
-# ==============================================================================
-# --- OMARCHY (LAPTOP) ---
-# ==============================================================================
+{{ if stat "/usr/share/omarchy" -}}
+# Compatibilidad mínima mientras se use Omarchy (OMARCHY_PATH y navegador por defecto)
 [[ -r /usr/share/omarchy/default/bash/env-bootstrap ]] && source /usr/share/omarchy/default/bash/env-bootstrap
+export BROWSER="${BROWSER:-omarchy-launch-browser}"
+
+{{ end -}}
+# ==============================================================================
+# --- ENTORNO BASE (Seguro para sesiones no interactivas / SSH) ---
+# ==============================================================================
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+# Asegurar UTF-8 en sesiones SSH sin locale
+if [ -z "${LANG:-}" ]; then
+  [ -r /etc/locale.conf ] && . /etc/locale.conf
+  export LANG="${LANG:-C.UTF-8}"
+fi
+
+# Priorizar binarios instalados a nivel de usuario (~/.local/bin)
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+
+if command -v nvim >/dev/null 2>&1; then
+  export EDITOR=nvim
+  export VISUAL=nvim
+  export SUDO_EDITOR=nvim
+fi
+
+# Salir aquí si la shell no es interactiva
 [[ $- != *i* ]] && return
-source "$OMARCHY_PATH/default/bash/rc"
 
-export HISTTIMEFORMAT="%F %T "
-
-alias rm='trash -v'
-alias vim='nvim'
-alias vi='nvim'
-alias cp='cp -i'
-alias mv='mv -i'
-alias mkdir='mkdir -p'
-alias ..='cd ..'
-alias ...='cd ../..'
-
-kssh() {
-  local rc started
-  started=$SECONDS
-  
-  kitty +kitten ssh "$@"
-  rc=$?
-
-  [[ -t 1 ]] || return $rc
-  _ssh_disarm
-
-  if (( rc != 255 )) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || (( SECONDS - started < 30 )); then
-    return $rc
-  fi
-
-  (
-    while true; do
-      echo "Connection lost. Reconnecting via Kitty (Ctrl-C to stop)..."
-      sleep 2
-      kitty +kitten ssh "$@"
-      rc=$?
-      _ssh_disarm
-      (( rc != 255 )) && exit $rc
-    done
-  )
-}
-alias oreo='kssh sebas@oreo'
-alias kindred='kssh sebas@kindred'
-
-function y() {
-  local tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
-  yazi "$@" --cwd-file="$tmp"
-  if cwd="$(cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
-    builtin cd -- "$cwd"
-  fi
-  \rm -f -- "$tmp"
-}
-
-set -h
-# >>> conda initialize >>>
-# !! Contents within this block are managed by 'conda init' !!
-__conda_setup="$('/home/sebas/miniforge3/bin/conda' 'shell.bash' 'hook' 2> /dev/null)"
-if [ $? -eq 0 ]; then
-    eval "$__conda_setup"
-else
-    if [ -f "/home/sebas/miniforge3/etc/profile.d/conda.sh" ]; then
-        . "/home/sebas/miniforge3/etc/profile.d/conda.sh"
-    else
-        export PATH="/home/sebas/miniforge3/bin:$PATH"
-    fi
-fi
-unset __conda_setup
-# <<< conda initialize <<<
-
-# >>> mamba initialize >>>
-# !! Contents within this block are managed by 'mamba shell init' !!
-export MAMBA_EXE='/home/sebas/miniforge3/bin/mamba';
-export MAMBA_ROOT_PREFIX='/home/sebas/miniforge3';
-__mamba_setup="$("$MAMBA_EXE" shell hook --shell bash --root-prefix "$MAMBA_ROOT_PREFIX" 2> /dev/null)"
-if [ $? -eq 0 ]; then
-    eval "$__mamba_setup"
-else
-    alias mamba="$MAMBA_EXE"  # Fallback on help from mamba activate
-fi
-unset __mamba_setup
-# <<< mamba initialize <<<
-alias conda='mamba'
-set +h
-
-{{ else }}
 # ==============================================================================
-# --- SERVIDORES (HOMELAB / RAW LINUX) ---
+# --- SISTEMA, COMPLETADO E HISTORIAL ---
 # ==============================================================================
+[ -r /etc/bashrc ] && . /etc/bashrc
 
-# Cargar configuraciones del sistema si existen
-[ -f /etc/bashrc ] && . /etc/bashrc
-[ -f /usr/share/bash-completion/bash_completion ] && . /usr/share/bash-completion/bash_completion
-[ -f /etc/bash_completion ] && . /etc/bash_completion
+if [[ ! -v BASH_COMPLETION_VERSINFO ]]; then
+  if [[ -r /usr/share/bash-completion/bash_completion ]]; then
+    source /usr/share/bash-completion/bash_completion
+  elif [[ -r /etc/bash_completion ]]; then
+    source /etc/bash_completion
+  fi
+fi
 
-# Configuración del Historial
-export HISTFILESIZE=10000
-export HISTSIZE=500
+export HISTSIZE=32768
+export HISTFILESIZE=32768
 export HISTTIMEFORMAT="%F %T "
-export HISTCONTROL=erasedups:ignoredups:ignorespace
-shopt -s checkwinsize histappend
-PROMPT_COMMAND='history -a'
+export HISTCONTROL=erasedups:ignoreboth
+shopt -s checkwinsize histappend cdspell dirspell cmdhist
 
-# Variables XDG
-export XDG_DATA_HOME="$HOME/.local/share"
-export XDG_CONFIG_HOME="$HOME/.config"
-export XDG_STATE_HOME="$HOME/.local/state"
-export XDG_CACHE_HOME="$HOME/.cache"
-export LINUXTOOLBOXDIR="$HOME/linuxtoolbox"
+case ";${PROMPT_COMMAND:-};" in
+  *"history -a"*) ;;
+  *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }history -a" ;;
+esac
 
-# Editores y variables globales
-export EDITOR=nvim
-export VISUAL=nvim
+# ==============================================================================
+# --- READLINE (Autocompletado y búsqueda en historial con flechas) ---
+# ==============================================================================
+bind 'set meta-flag on' 2>/dev/null
+bind 'set input-meta on' 2>/dev/null
+bind 'set output-meta on' 2>/dev/null
+bind 'set convert-meta off' 2>/dev/null
+bind 'set completion-ignore-case on' 2>/dev/null
+bind 'set completion-prefix-display-length 2' 2>/dev/null
+bind 'set show-all-if-ambiguous on' 2>/dev/null
+bind 'set show-all-if-unmodified on' 2>/dev/null
+bind 'set mark-symlinked-directories on' 2>/dev/null
+bind 'set match-hidden-files off' 2>/dev/null
+bind 'set page-completions off' 2>/dev/null
+bind 'set completion-query-items 200' 2>/dev/null
+bind 'set visible-stats on' 2>/dev/null
+bind 'set skip-completed-text on' 2>/dev/null
+bind 'set colored-stats on' 2>/dev/null
+bind 'set menu-complete-display-prefix on' 2>/dev/null
+bind 'set bell-style none' 2>/dev/null
+bind '"\e[A": history-search-backward' 2>/dev/null
+bind '"\e[B": history-search-forward' 2>/dev/null
+bind 'TAB: menu-complete' 2>/dev/null
+bind '"\e[Z": menu-complete-backward' 2>/dev/null
+
+# ==============================================================================
+# --- ALIASES BASE Y CONDICIONALES ---
+# ==============================================================================
 export CLICOLOR=1
-export LD_LIBRARY_PATH=$HOME/lib:$LD_LIBRARY_PATH
-export PATH="$HOME/.local/bin:$PATH"
-
-# Salir si la terminal no es interactiva (Protege comandos interactivos como bind)
-[[ $- != *i* ]] && return
-
-# Quality of Life (Bash & Readline)
-bind "set completion-ignore-case on" 2>/dev/null
-bind "set show-all-if-ambiguous on" 2>/dev/null
-bind "set bell-style none" 2>/dev/null
-shopt -s cdspell    # Autocorrige pequeños errores al escribir 'cd'
-shopt -s dirspell   # Autocorrige directorios en autocompletado
-shopt -s cmdhist    # Guarda comandos de múltiples líneas en un solo historial
-
-# Alias Core (Calidad de vida)
-alias ls='ls --color=auto'
 alias grep='grep --color=auto'
-alias vim='nvim'
-alias vi='nvim'
-alias rm='trash -v'
 alias cp='cp -i'
 alias mv='mv -i'
 alias mkdir='mkdir -p'
 alias ..='cd ..'
 alias ...='cd ../..'
-alias oreo='ssh sebas@oreo'
-alias kindred='ssh sebas@kindred'
-alias kssh="kitty +kitten ssh"
 
-# Inicializar utilidades modernas
-if command -v starship &> /dev/null; then eval "$(starship init bash)"; fi
-if command -v zoxide &> /dev/null; then eval "$(zoxide init bash)"; fi
-if command -v fzf &> /dev/null; then eval "$(fzf --bash)"; fi
+if command -v eza >/dev/null 2>&1; then
+  alias ls='eza -lh --group-directories-first --icons=auto'
+  alias lsa='ls -a'
+  alias lt='eza --tree --level=2 --long --icons --git'
+  alias lta='lt -a'
+else
+  alias ls='ls --color=auto'
+fi
 
-# Función para Yazi
-function y() {
-  local tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
-  yazi "$@" --cwd-file="$tmp"
-  if cwd="$(cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
-    builtin cd -- "$cwd"
-  fi
-  \rm -f -- "$tmp"
+_bat_cmd=""
+if command -v bat >/dev/null 2>&1; then
+  _bat_cmd="bat"
+elif command -v batcat >/dev/null 2>&1; then
+  _bat_cmd="batcat"
+  alias bat='batcat'
+fi
+if [ -n "$_bat_cmd" ]; then
+  export BAT_THEME=ansi
+  export MANROFFOPT="-c"
+  export MANPAGER="sh -c 'col -bx | $_bat_cmd -l man -p'"
+fi
+unset _bat_cmd
+
+if command -v trash >/dev/null 2>&1; then
+  alias rm='trash -v'
+fi
+
+# ==============================================================================
+# --- SSH / KITTY Y REMOTOS ---
+# ==============================================================================
+_ssh_disarm() {
+  printf '\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1004l\e[?1049l\e[?25h'
 }
 
-# Configuración Mamba/Conda
-export MAMBA_EXE='/home/sebas/miniforge3/bin/mamba'
-export MAMBA_ROOT_PREFIX='/home/sebas/miniforge3'
-__mamba_setup="$("$MAMBA_EXE" shell hook --shell bash --root-prefix "$MAMBA_ROOT_PREFIX" 2>/dev/null)"
-if [ $? -eq 0 ]; then
-  eval "$__mamba_setup"
-else
-  alias mamba="$MAMBA_EXE"
-fi
-unset __mamba_setup
-alias conda='mamba'
+_ssh_interactive() {
+  local value_opts="BbcDEeFIiJLlmOoPpQRSWw"
+  local argv=("$@") arg letters i dest="" opts_done=""
 
-{{ end }}
+  while (($#)); do
+    arg="$1"
+    shift
+    if [[ -z $opts_done && $arg == "--" ]]; then
+      opts_done=1
+    elif [[ -z $opts_done && $arg == -?* ]]; then
+      letters="${arg#-}"
+      for ((i = 0; i < ${#letters}; i++)); do
+        if [[ $value_opts == *"${letters:i:1}"* ]]; then
+          (( i == ${#letters} - 1 )) && shift
+          break
+        fi
+      done
+    elif [[ -z $dest ]]; then
+      dest="$arg"
+    else
+      return 1
+    fi
+  done
+
+  [[ -n $dest ]] || return 1
+  local resolved
+  resolved=$(command ssh -G "${argv[@]}" 2>/dev/null) || return 1
+  ! grep -i '^remotecommand ' <<<"$resolved" | grep -qvi '^remotecommand none$'
+}
+
+if command -v kitty >/dev/null 2>&1; then
+  kssh() {
+    local rc started
+    started=$SECONDS
+
+    kitty +kitten ssh "$@"
+    rc=$?
+
+    [[ -t 1 ]] || return $rc
+    _ssh_disarm
+
+    if (( rc != 255 )) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || (( SECONDS - started < 30 )); then
+      return $rc
+    fi
+
+    (
+      while true; do
+        echo "Connection lost. Reconnecting via Kitty (Ctrl-C to stop)..."
+        sleep 2
+        kitty +kitten ssh "$@"
+        rc=$?
+        _ssh_disarm
+        (( rc != 255 )) && exit $rc
+      done
+    )
+  }
+  alias oreo='kssh sebas@oreo'
+  alias kindred='kssh sebas@kindred'
+  alias genome='kssh genome@100.92.55.29'
+else
+  alias oreo='ssh sebas@oreo'
+  alias kindred='ssh sebas@kindred'
+  alias genome='ssh genome@100.92.55.29'
+fi
+
+# ==============================================================================
+# --- YAZI ---
+# ==============================================================================
+if command -v yazi >/dev/null 2>&1; then
+  y() {
+    local tmp cwd
+    tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
+    yazi "$@" --cwd-file="$tmp"
+    if cwd="$(cat -- "$tmp")" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
+      builtin cd -- "$cwd"
+    fi
+    command rm -f -- "$tmp"
+  }
+fi
+
+# ==============================================================================
+# --- UTILIDADES MODERNAS (fzf, zoxide sobre cd, starship) ---
+# ==============================================================================
+if command -v fzf >/dev/null 2>&1; then
+  if fzf --bash >/dev/null 2>&1; then
+    eval "$(fzf --bash)"
+  elif [[ -f /usr/share/fzf/key-bindings.bash ]]; then
+    source /usr/share/fzf/key-bindings.bash
+  elif [[ -f /usr/share/doc/fzf/examples/key-bindings.bash ]]; then
+    source /usr/share/doc/fzf/examples/key-bindings.bash
+  fi
+fi
+
+if [[ ${TERM:-} != "dumb" ]] && command -v starship >/dev/null 2>&1; then
+  eval "$(starship init bash)"
+fi
+
+# ==============================================================================
+# --- CONDA / MAMBA (Miniforge en $HOME) ---
+# ==============================================================================
+if [ -d "$HOME/miniforge3" ]; then
+  if [ -x "$HOME/miniforge3/bin/conda" ]; then
+    __conda_setup="$("$HOME/miniforge3/bin/conda" 'shell.bash' 'hook' 2>/dev/null)"
+    if [ $? -eq 0 ]; then
+      eval "$__conda_setup"
+    elif [ -f "$HOME/miniforge3/etc/profile.d/conda.sh" ]; then
+      . "$HOME/miniforge3/etc/profile.d/conda.sh"
+    else
+      export PATH="$HOME/miniforge3/bin:$PATH"
+    fi
+    unset __conda_setup
+  fi
+
+  if [ -x "$HOME/miniforge3/bin/mamba" ]; then
+    export MAMBA_EXE="$HOME/miniforge3/bin/mamba"
+    export MAMBA_ROOT_PREFIX="$HOME/miniforge3"
+    __mamba_setup="$("$MAMBA_EXE" shell hook --shell bash --root-prefix "$MAMBA_ROOT_PREFIX" 2>/dev/null)"
+    if [ $? -eq 0 ]; then
+      eval "$__mamba_setup"
+    else
+      alias mamba="$MAMBA_EXE"
+    fi
+    unset __mamba_setup
+    alias conda='mamba'
+  fi
+fi
+
+# Zoxide al final del todo (recomendación oficial para preservar PROMPT_COMMAND)
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init bash --cmd cd)"
+fi

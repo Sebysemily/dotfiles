@@ -1,76 +1,212 @@
 #!/bin/bash
 {{ if eq .chezmoi.os "linux" }}
+set -u
 
-# Crear carpetas locales del usuario si no existen
-mkdir -p ~/.local/bin ~/.local/opt
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin" "$HOME/.local/opt"
+
+TMPDIR_INSTALL="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR_INSTALL"' EXIT
 
 # Verificar si el usuario actual tiene permisos sudo
 HAS_SUDO=false
-if groups | grep -E -q "\b(sudo|wheel)\b"; then
-    HAS_SUDO=true
+if [ "$(id -u)" -eq 0 ] || groups | grep -E -q "\b(sudo|wheel)\b"; then
+  HAS_SUDO=true
 fi
 
+# --- 1. Paquetes de sistema (solo si hay sudo) ---
 if [ "$HAS_SUDO" = true ]; then
-
-{{ if eq .chezmoi.osRelease.id "ubuntu" }}
-echo "Instalando dependencias base en Ubuntu con APT..."
-sudo apt update
-sudo apt install -y curl git tmux tree multitail trash-cli fzf unzip tar wget
-
-{{ else if eq .chezmoi.osRelease.id "arch" }}
-echo "Instalando dependencias en Arch Linux con PACMAN..."
-sudo pacman -Syu --noconfirm curl git tmux tree trash-cli fzf unzip tar wget neovim lazygit yazi
-{{ end }}
-
+  if command -v apt-get >/dev/null 2>&1; then
+    PKGS=(curl git tmux tree multitail trash-cli unzip tar wget)
+    MISSING=()
+    for pkg in "${PKGS[@]}"; do
+      dpkg -s "$pkg" >/dev/null 2>&1 || MISSING+=("$pkg")
+    done
+    if [ "${#MISSING[@]}" -gt 0 ]; then
+      echo "Instalando dependencias base con APT: ${MISSING[*]}..."
+      sudo apt-get update
+      sudo apt-get install -y "${MISSING[@]}"
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    PKGS=(curl git tmux tree trash-cli unzip tar wget)
+    MISSING=()
+    for pkg in "${PKGS[@]}"; do
+      rpm -q "$pkg" >/dev/null 2>&1 || MISSING+=("$pkg")
+    done
+    if [ "${#MISSING[@]}" -gt 0 ]; then
+      echo "Instalando dependencias base con DNF: ${MISSING[*]}..."
+      sudo dnf install -y "${MISSING[@]}"
+    fi
+  elif command -v pacman >/dev/null 2>&1; then
+    PKGS=(curl git tmux tree trash-cli unzip tar wget neovim lazygit yazi fzf bat eza)
+    MISSING=()
+    for pkg in "${PKGS[@]}"; do
+      pacman -Q "$pkg" >/dev/null 2>&1 || MISSING+=("$pkg")
+    done
+    if [ "${#MISSING[@]}" -gt 0 ]; then
+      echo "Instalando dependencias con PACMAN: ${MISSING[*]}..."
+      sudo pacman -Syu --noconfirm "${MISSING[@]}"
+    fi
+  fi
 else
-    echo "====================================================================="
-    echo "⚠️  El usuario '$(whoami)' no tiene privilegios de administrador (sudo)."
-    echo "Saltando instalaciones de sistema (APT/Pacman); instalando herramientas en ~/.local/..."
-    echo "====================================================================="
+  echo "====================================================================="
+  echo "⚠️  El usuario '$(whoami)' no tiene privilegios de administrador (sudo)."
+  echo "Saltando instalaciones de sistema; instalando herramientas en ~/.local/..."
+  echo "====================================================================="
 fi
 
-# --- Instalaciones a nivel de usuario (sin sudo) ---
-
-if ! command -v nvim &> /dev/null || [ ! -x /usr/bin/nvim ]; then
-  echo "Instalando Neovim (Última versión estable en ~/.local/)..."
-  curl -LO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
-  rm -rf ~/.local/opt/nvim-linux-x86_64
-  tar -C ~/.local/opt -xzf nvim-linux-x86_64.tar.gz
-  ln -sf ~/.local/opt/nvim-linux-x86_64/bin/nvim ~/.local/bin/nvim
-  rm -f nvim-linux-x86_64.tar.gz
+# --- 2. Instalaciones a nivel de usuario (sin sudo, en ~/.local/) ---
+if ! command -v curl >/dev/null 2>&1; then
+  echo "⚠️  'curl' no está disponible; no se pueden descargar herramientas de usuario."
+  exit 0
 fi
 
-if [ ! -x /usr/bin/lazygit ]; then
-  echo "Instalando Lazygit en ~/.local/bin/..."
-  LAZYGIT_VERSION=$(curl -s "https://api.github.com/repos/jesseduffield/lazygit/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
-  curl -Lo lazygit.tar.gz "https://github.com/jesseduffield/lazygit/releases/latest/download/lazygit_${LAZYGIT_VERSION}_Linux_x86_64.tar.gz"
-  tar xf lazygit.tar.gz lazygit
-  install -m 755 lazygit ~/.local/bin/lazygit
-  rm -f lazygit.tar.gz lazygit
+ARCH="$(uname -m)"
+
+latest_github_version() {
+  curl -fsSL "https://api.github.com/repos/$1/releases/latest" \
+    | sed -n 's/.*"tag_name": *"v\?\([^"]*\)".*/\1/p' \
+    | head -n 1
+}
+
+if [ "$ARCH" = "x86_64" ]; then
+  # Neovim (última estable en ~/.local/ si no existe en /usr/bin ni ~/.local/bin)
+  if [ ! -x /usr/bin/nvim ] && [ ! -x "$HOME/.local/bin/nvim" ]; then
+    echo "Instalando Neovim (última versión estable en ~/.local/)..."
+    if curl -fsSL -o "$TMPDIR_INSTALL/nvim.tar.gz" \
+      "https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz"; then
+      rm -rf "$HOME/.local/opt/nvim-linux-x86_64"
+      tar -C "$HOME/.local/opt" -xzf "$TMPDIR_INSTALL/nvim.tar.gz"
+      ln -sf "$HOME/.local/opt/nvim-linux-x86_64/bin/nvim" "$HOME/.local/bin/nvim"
+    fi
+  fi
+
+  # Lazygit
+  if ! command -v lazygit >/dev/null 2>&1; then
+    echo "Instalando Lazygit en ~/.local/bin/..."
+    LAZYGIT_VERSION="$(latest_github_version "jesseduffield/lazygit")"
+    if [ -n "$LAZYGIT_VERSION" ] && curl -fsSL -o "$TMPDIR_INSTALL/lazygit.tar.gz" \
+      "https://github.com/jesseduffield/lazygit/releases/download/v${LAZYGIT_VERSION}/lazygit_${LAZYGIT_VERSION}_Linux_x86_64.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/lazygit"
+      tar -C "$TMPDIR_INSTALL/lazygit" -xzf "$TMPDIR_INSTALL/lazygit.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/lazygit" -type f -name lazygit | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/lazygit"
+    fi
+  fi
+
+  # Yazi
+  if ! command -v yazi >/dev/null 2>&1; then
+    if command -v unzip >/dev/null 2>&1; then
+      echo "Instalando Yazi en ~/.local/bin/..."
+      if curl -fsSL -o "$TMPDIR_INSTALL/yazi.zip" \
+        "https://github.com/sxyazi/yazi/releases/latest/download/yazi-x86_64-unknown-linux-gnu.zip"; then
+        mkdir -p "$TMPDIR_INSTALL/yazi"
+        unzip -q "$TMPDIR_INSTALL/yazi.zip" -d "$TMPDIR_INSTALL/yazi"
+        YAZI_BIN="$(find "$TMPDIR_INSTALL/yazi" -type f -name yazi | head -n 1)"
+        YA_BIN="$(find "$TMPDIR_INSTALL/yazi" -type f -name ya | head -n 1)"
+        [ -n "$YAZI_BIN" ] && install -m 755 "$YAZI_BIN" "$HOME/.local/bin/yazi"
+        [ -n "$YA_BIN" ] && install -m 755 "$YA_BIN" "$HOME/.local/bin/ya"
+      fi
+    else
+      echo "⚠️  Saltando Yazi: 'unzip' no está instalado."
+    fi
+  fi
+
+  # fzf (instalar en ~/.local/bin si falta o si la versión de sistema no soporta --bash)
+  if ! command -v fzf >/dev/null 2>&1 || ! fzf --bash >/dev/null 2>&1; then
+    echo "Instalando fzf en ~/.local/bin/..."
+    FZF_VERSION="$(latest_github_version "junegunn/fzf")"
+    if [ -n "$FZF_VERSION" ] && curl -fsSL -o "$TMPDIR_INSTALL/fzf.tar.gz" \
+      "https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}/fzf-${FZF_VERSION}-linux_amd64.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/fzf"
+      tar -C "$TMPDIR_INSTALL/fzf" -xzf "$TMPDIR_INSTALL/fzf.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/fzf" -type f -name fzf | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/fzf"
+    fi
+  fi
+
+  # bat (binario estático musl compatible con cualquier Linux)
+  if ! command -v bat >/dev/null 2>&1 && ! command -v batcat >/dev/null 2>&1; then
+    echo "Instalando bat en ~/.local/bin/..."
+    BAT_VERSION="$(latest_github_version "sharkdp/bat")"
+    if [ -n "$BAT_VERSION" ] && curl -fsSL -o "$TMPDIR_INSTALL/bat.tar.gz" \
+      "https://github.com/sharkdp/bat/releases/download/v${BAT_VERSION}/bat-v${BAT_VERSION}-x86_64-unknown-linux-musl.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/bat"
+      tar -C "$TMPDIR_INSTALL/bat" -xzf "$TMPDIR_INSTALL/bat.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/bat" -type f -name bat | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/bat"
+    fi
+  fi
+
+  # eza (binario estático musl compatible con cualquier Linux)
+  if ! command -v eza >/dev/null 2>&1; then
+    echo "Instalando eza en ~/.local/bin/..."
+    if curl -fsSL -o "$TMPDIR_INSTALL/eza.tar.gz" \
+      "https://github.com/eza-community/eza/releases/latest/download/eza_x86_64-unknown-linux-musl.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/eza"
+      tar -C "$TMPDIR_INSTALL/eza" -xzf "$TMPDIR_INSTALL/eza.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/eza" -type f -name eza | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/eza"
+    fi
+  fi
+
+  # btop (binario estático musl + temas locales en ~/.local/)
+  if ! command -v btop >/dev/null 2>&1; then
+    if command -v bzip2 >/dev/null 2>&1; then
+      echo "Instalando btop en ~/.local/bin/..."
+      if curl -fsSL -o "$TMPDIR_INSTALL/btop.tbz" \
+        "https://github.com/aristocratos/btop/releases/latest/download/btop-x86_64-linux-musl.tbz"; then
+        mkdir -p "$TMPDIR_INSTALL/btop"
+        tar -C "$TMPDIR_INSTALL/btop" -xjf "$TMPDIR_INSTALL/btop.tbz"
+        BIN_PATH="$(find "$TMPDIR_INSTALL/btop" -type f -name btop | head -n 1)"
+        [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/btop"
+        THEMES_DIR="$(find "$TMPDIR_INSTALL/btop" -type d -name themes | head -n 1)"
+        if [ -n "$THEMES_DIR" ]; then
+          mkdir -p "$HOME/.local/share/btop"
+          cp -r "$THEMES_DIR" "$HOME/.local/share/btop/"
+        fi
+      fi
+    else
+      echo "⚠️  Saltando btop: 'bzip2' no está instalado."
+    fi
+  fi
+
+  # fastfetch (binario oficial en ~/.local/bin/)
+  if ! command -v fastfetch >/dev/null 2>&1; then
+    echo "Instalando fastfetch en ~/.local/bin/..."
+    if curl -fsSL -o "$TMPDIR_INSTALL/fastfetch.tar.gz" \
+      "https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.tar.gz"; then
+      mkdir -p "$TMPDIR_INSTALL/fastfetch"
+      tar -C "$TMPDIR_INSTALL/fastfetch" -xzf "$TMPDIR_INSTALL/fastfetch.tar.gz"
+      BIN_PATH="$(find "$TMPDIR_INSTALL/fastfetch" -type f -name fastfetch | head -n 1)"
+      [ -n "$BIN_PATH" ] && install -m 755 "$BIN_PATH" "$HOME/.local/bin/fastfetch"
+    fi
+  fi
+else
+  echo "⚠️  Arquitectura '$ARCH': saltando binarios precompilados x86_64."
 fi
 
-if [ ! -x /usr/bin/yazi ]; then
-  echo "Instalando Yazi en ~/.local/bin/..."
-  YAZI_VERSION=$(curl -s "https://api.github.com/repos/sxyazi/yazi/releases/latest" | grep -Po '"tag_name": "v\K[^"]*')
-  curl -Lo yazi.zip "https://github.com/sxyazi/yazi/releases/latest/download/yazi-x86_64-unknown-linux-gnu.zip"
-  unzip -q yazi.zip
-  install -m 755 yazi-x86_64-unknown-linux-gnu/yazi ~/.local/bin/yazi
-  install -m 755 yazi-x86_64-unknown-linux-gnu/ya ~/.local/bin/ya
-  rm -rf yazi.zip yazi-x86_64-unknown-linux-gnu
+# Starship (instalador oficial multiarquitectura)
+if ! command -v starship >/dev/null 2>&1; then
+  echo "Instalando Starship en ~/.local/bin/..."
+  curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b "$HOME/.local/bin"
 fi
 
-echo "Instalando Starship en ~/.local/bin/..."
-curl -sS https://starship.rs/install.sh | sh -s -- -y -b ~/.local/bin
+# Zoxide (instalador oficial multiarquitectura)
+if ! command -v zoxide >/dev/null 2>&1; then
+  echo "Instalando Zoxide en ~/.local/bin/..."
+  curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
+fi
 
-echo "Instalando Zoxide en ~/.local/bin/..."
-curl -sS https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | bash
-
-echo "Configurando terminfo para Kitty (instalación local sin sudo)..."
-mkdir -p ~/.terminfo
-curl -sL https://raw.githubusercontent.com/kovidgoyal/kitty/master/terminfo/kitty.terminfo > /tmp/kitty.terminfo
-tic -x /tmp/kitty.terminfo
-rm -f /tmp/kitty.terminfo
+# Terminfo para Kitty (instalación local sin sudo)
+if [ ! -f "$HOME/.terminfo/x/xterm-kitty" ] && command -v tic >/dev/null 2>&1; then
+  echo "Configurando terminfo para Kitty (instalación local sin sudo)..."
+  mkdir -p "$HOME/.terminfo"
+  if curl -fsSL -o "$TMPDIR_INSTALL/kitty.terminfo" \
+    "https://raw.githubusercontent.com/kovidgoyal/kitty/master/terminfo/kitty.terminfo"; then
+    tic -x "$TMPDIR_INSTALL/kitty.terminfo"
+  fi
+fi
 
 echo "Instalación completada."
-
 {{ end }}
