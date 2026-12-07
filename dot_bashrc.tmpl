@@ -24,6 +24,8 @@ case ":$PATH:" in
   *) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
 
+[ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+
 if command -v nvim >/dev/null 2>&1; then
   export EDITOR=nvim
   export VISUAL=nvim
@@ -158,40 +160,42 @@ _ssh_interactive() {
 }
 
 unalias kssh 2>/dev/null || true
-if command -v kitty >/dev/null 2>&1; then
-  function kssh {
-    local rc started
-    started=$SECONDS
+function kssh {
+  local rc started mode
+  local ssh_cmd=(command ssh)
+  mode="SSH"
 
-    kitty +kitten ssh "$@"
-    rc=$?
+  if command -v kitty >/dev/null 2>&1 \
+    && [[ -n "${KITTY_WINDOW_ID:-}" && -z "${SSH_CONNECTION:-}" && -z "${TMUX:-}" ]]; then
+    ssh_cmd=(kitty +kitten ssh)
+    mode="Kitty"
+  fi
 
-    [[ -t 1 ]] || return $rc
-    _ssh_disarm
+  started=$SECONDS
+  "${ssh_cmd[@]}" "$@"
+  rc=$?
 
-    if (( rc != 255 )) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || (( SECONDS - started < 30 )); then
-      return $rc
-    fi
+  [[ -t 1 ]] || return $rc
+  _ssh_disarm
 
-    (
-      while true; do
-        echo "Connection lost. Reconnecting via Kitty (Ctrl-C to stop)..."
-        sleep 2
-        kitty +kitten ssh "$@"
-        rc=$?
-        _ssh_disarm
-        (( rc != 255 )) && exit $rc
-      done
-    )
-  }
-  alias oreo='kssh sebas@oreo'
-  alias kindred='kssh sebas@kindred'
-  alias genome='kssh genome@100.92.55.29'
-else
-  alias oreo='ssh sebas@oreo'
-  alias kindred='ssh sebas@kindred'
-  alias genome='ssh genome@100.92.55.29'
-fi
+  if (( rc != 255 )) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || (( SECONDS - started < 30 )); then
+    return $rc
+  fi
+
+  (
+    while true; do
+      echo "Connection lost. Reconnecting via ${mode} (Ctrl-C to stop)..."
+      sleep 2
+      "${ssh_cmd[@]}" "$@"
+      rc=$?
+      _ssh_disarm
+      (( rc != 255 )) && exit $rc
+    done
+  )
+}
+alias oreo='kssh sebas@oreo'
+alias kindred='kssh sebas@kindred'
+alias genome='kssh genome@100.92.55.29'
 
 # ==============================================================================
 # --- YAZI ---
