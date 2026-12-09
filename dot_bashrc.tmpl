@@ -20,8 +20,8 @@ fi
 
 # Priorizar binarios instalados a nivel de usuario (~/.local/bin)
 case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *) export PATH="$HOME/.local/bin:$PATH" ;;
+*":$HOME/.local/bin:"*) ;;
+*) export PATH="$HOME/.local/bin:$PATH" ;;
 esac
 
 [ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
@@ -55,8 +55,8 @@ export HISTCONTROL=erasedups:ignoreboth
 shopt -s checkwinsize histappend cdspell dirspell cmdhist
 
 case ";${PROMPT_COMMAND:-};" in
-  *"history -a"*) ;;
-  *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }history -a" ;;
+*"history -a"*) ;;
+*) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }history -a" ;;
 esac
 
 # ==============================================================================
@@ -106,10 +106,10 @@ fi
 
 _bat_cmd=""
 if command -v bat >/dev/null 2>&1; then
-  _bat_cmd="bat"
+  alias cat='bat'
 elif command -v batcat >/dev/null 2>&1; then
   _bat_cmd="batcat"
-  alias bat='batcat'
+  alias cat='batcat'
 fi
 if [ -n "$_bat_cmd" ]; then
   export BAT_THEME=ansi
@@ -142,7 +142,7 @@ _ssh_interactive() {
       letters="${arg#-}"
       for ((i = 0; i < ${#letters}; i++)); do
         if [[ $value_opts == *"${letters:i:1}"* ]]; then
-          (( i == ${#letters} - 1 )) && shift
+          ((i == ${#letters} - 1)) && shift
           break
         fi
       done
@@ -165,8 +165,8 @@ function kssh {
   local ssh_cmd=(command ssh)
   mode="SSH"
 
-  if command -v kitty >/dev/null 2>&1 \
-    && [[ -n "${KITTY_WINDOW_ID:-}" && -z "${SSH_CONNECTION:-}" && -z "${TMUX:-}" ]]; then
+  if command -v kitty >/dev/null 2>&1 &&
+    [[ -n "${KITTY_WINDOW_ID:-}" && -z "${SSH_CONNECTION:-}" && -z "${TMUX:-}" ]]; then
     ssh_cmd=(kitty +kitten ssh)
     mode="Kitty"
   fi
@@ -178,7 +178,7 @@ function kssh {
   [[ -t 1 ]] || return $rc
   _ssh_disarm
 
-  if (( rc != 255 )) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || (( SECONDS - started < 30 )); then
+  if ((rc != 255)) || [[ ! -t 0 ]] || ! _ssh_interactive "$@" || ((SECONDS - started < 30)); then
     return $rc
   fi
 
@@ -189,7 +189,7 @@ function kssh {
       "${ssh_cmd[@]}" "$@"
       rc=$?
       _ssh_disarm
-      (( rc != 255 )) && exit $rc
+      ((rc != 255)) && exit $rc
     done
   )
 }
