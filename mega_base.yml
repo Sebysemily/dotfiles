@@ -21,5 +21,9 @@ dependencies:
   - modlamp
   - seaborn
   - matplotlib-venn
+  - plotnine
+  - plotly
+  - notebook
+  - nbconvert
 
 prefix: "/home/sebas/miniforge3/envs/mega_base"
